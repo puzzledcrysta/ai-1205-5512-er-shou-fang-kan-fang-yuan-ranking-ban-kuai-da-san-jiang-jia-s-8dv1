@@ -10,6 +10,7 @@ from estate_tour_rank.compound_dedup_win.service import CompoundDedupWinService
 from estate_tour_rank.core.tour_persistence import TourSqliteBridge, read_json_mapping
 from estate_tour_rank.district_mix_quota.service import DistrictMixQuotaService
 from estate_tour_rank.estate_rank_trace.service import EstateRankTraceService
+from estate_tour_rank.joint_tour_dispatch.service import JointTourDispatchService
 from estate_tour_rank.listing_value_scorer.service import ListingValueScorerService
 from estate_tour_rank.price_drop_freshness.service import PriceDropFreshnessService
 from estate_tour_rank.tour_strategy_registry.service import TourStrategyRegistryService
@@ -43,6 +44,12 @@ class EstateTourOrchestrator:
         self.district_quota = DistrictMixQuotaService()
         self.fatigue_guard = AgentFatigueGuardService()
         self.trace_service = EstateRankTraceService(self.bridge)
+        self.joint_dispatch = JointTourDispatchService(
+            bridge=self.bridge,
+            strategy_registry=self.strategy_registry,
+            value_scorer=self.value_scorer,
+            freshness_service=self.drop_freshness,
+        )
 
         self.strategy_registry.subscribe_invalidation(self.compound_dedup.on_strategy_invalidated)
         self.strategy_registry.subscribe_invalidation(self.district_quota.on_strategy_invalidated)
@@ -138,6 +145,32 @@ class EstateTourOrchestrator:
     def run_sample_pool(self, filename: str) -> dict[str, Any]:
         doc = read_json_mapping(resolve_sample_dir() / filename)
         return self.sort_listings_pool(doc)
+
+    def submit_joint_batch(
+        self,
+        batch_doc: dict[str, Any],
+        listings: list[dict[str, Any]] | None = None,
+        strategy_id: str = "urban_buyer_primary",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        raw_listings = list(listings if listings is not None else batch_doc.get("listings", []))
+        result = self.joint_dispatch.submit_batch(
+            batch_doc=batch_doc,
+            raw_listings=raw_listings,
+            strategy_id=strategy_id,
+            idempotency_key=idempotency_key,
+        )
+        return result.to_payload()
+
+    def preview_joint_batch(
+        self,
+        batch_doc: dict[str, Any],
+        listings: list[dict[str, Any]] | None = None,
+        strategy_id: str = "urban_buyer_primary",
+    ) -> dict[str, Any]:
+        raw_listings = list(listings if listings is not None else batch_doc.get("listings", []))
+        result = self.joint_dispatch.adjudicate_only(batch_doc, raw_listings, strategy_id=strategy_id)
+        return result.to_payload()
 
 
 __all__ = [

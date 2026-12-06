@@ -23,6 +23,10 @@ class ListingPayloadError(EstateRankException):
     """Raised when property listing payloads violate schema or finiteness rules."""
 
 
+class JointDispatchConflict(EstateRankException):
+    """Raised when concurrent joint-tour batches collide on an already occupied listing."""
+
+
 def digest_structure(obj: Any) -> str:
     canonical = json.dumps(obj, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -112,6 +116,27 @@ class TourSqliteBridge:
                 metrics_blob TEXT NOT NULL,
                 slate_ids_blob TEXT NOT NULL,
                 logged_ts INTEGER NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS joint_tour_batches (
+                dispatch_id TEXT PRIMARY KEY,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                request_canonical TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                created_ts INTEGER NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS joint_tour_occupancy (
+                listing_id TEXT PRIMARY KEY,
+                dispatch_id TEXT NOT NULL,
+                buyer_id TEXT NOT NULL,
+                occupied_ts INTEGER NOT NULL
             );
             """
         )

@@ -89,12 +89,26 @@ def cmd_trace_report(orch: EstateTourOrchestrator, args: argparse.Namespace) -> 
     }
 
 
+def cmd_joint_batch(orch: EstateTourOrchestrator, args: argparse.Namespace) -> dict[str, Any]:
+    doc = read_json_mapping(args.batch_file)
+    listings = doc.get("listings", []) if args.listings_file is None else read_json_mapping(args.listings_file)["listings"]
+    if args.preview:
+        return orch.preview_joint_batch(doc, listings=list(listings), strategy_id=args.strategy_id)
+    return orch.submit_joint_batch(
+        doc,
+        listings=list(listings),
+        strategy_id=args.strategy_id,
+        idempotency_key=args.idempotency_key,
+    )
+
+
 COMMAND_REGISTRY: dict[str, Callable[[EstateTourOrchestrator, argparse.Namespace], dict[str, Any]]] = {
     "demo": cmd_demo,
     "degraded": cmd_degraded,
     "sort-listings": cmd_sort_listings,
     "bump-strategy": cmd_bump_strategy,
     "trace-report": cmd_trace_report,
+    "joint-batch": cmd_joint_batch,
 }
 
 
@@ -120,6 +134,13 @@ def run_cli(argv: list[str] | None = None) -> int:
     p_tr = sub.add_parser("trace-report")
     p_tr.add_argument("--strategy-id", default="urban_buyer_primary")
     p_tr.add_argument("--limit", type=int, default=10)
+
+    p_jb = sub.add_parser("joint-batch")
+    p_jb.add_argument("--batch-file", required=True)
+    p_jb.add_argument("--listings-file", default=None)
+    p_jb.add_argument("--strategy-id", default="urban_buyer_primary")
+    p_jb.add_argument("--idempotency-key", default=None)
+    p_jb.add_argument("--preview", action="store_true")
 
     args = parser.parse_args(argv)
     orch, tmp_ctx = _create_temp_orchestrator(args.db, args.snapshot, args.strategy_file)

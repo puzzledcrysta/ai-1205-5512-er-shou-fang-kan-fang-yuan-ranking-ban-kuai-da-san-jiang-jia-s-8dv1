@@ -21,6 +21,7 @@
 | 经纪人暴露疲劳控制 | 统计经纪人累计出现次数并对超配额房源施加幂律疲劳衰减 | 模块门面 `service.py` | `src/estate_tour_rank/agent_fatigue_guard/contracts.py` `src/estate_tour_rank/agent_fatigue_guard/broker_exposure.py` `src/estate_tour_rank/agent_fatigue_guard/service.py` | `tests/test_agent_fatigue_guard.py` |
 | 看房策略版本注册表 | SQLite WAL 乐观锁发布/回滚策略，生成 `config_hash` 并失效下游 M3/M4/M5 缓存 | 模块门面 `service.py` | `src/estate_tour_rank/tour_strategy_registry/contracts.py` `src/estate_tour_rank/tour_strategy_registry/strategy_vault.py` `src/estate_tour_rank/tour_strategy_registry/service.py` | `tests/test_tour_strategy_registry.py` |
 | 看房重排追踪评估 | 计算 HitRate@K、NDCG@K、MRR 与小区多样性比，防护空/零命中并写入追踪账本 | 模块门面 `service.py` | `src/estate_tour_rank/estate_rank_trace/contracts.py` `src/estate_tour_rank/estate_rank_trace/tour_audit_metrics.py` `src/estate_tour_rank/estate_rank_trace/service.py` | `tests/test_estate_rank_trace.py` |
+| 多买家合单行程并发裁定 | 复用价值分与时效衰减后，按精确回溯排期满足经纪人负载/小区间隔/板块配额硬约束，全局占用互斥并幂等下发 | 模块门面 `service.py` | `src/estate_tour_rank/joint_tour_dispatch/contracts.py` `src/estate_tour_rank/joint_tour_dispatch/dispatch_engine.py` `src/estate_tour_rank/joint_tour_dispatch/dispatch_store.py` | `tests/test_joint_tour_dispatch.py` |
 
 ## 3. 边界条件与可靠性设计
 
@@ -36,12 +37,17 @@
 | 置信度校准与分布外拒识 (M1) | 未校准高自信输出与分布外极端特征高分穿透；常见误区：异常超高 CTR/低价特征直接获 0.99 成交概率 | 温度缩放降低 ECE，且对特征超界或自由能异常样本置 `ood_flagged=True` | `src/estate_tour_rank/listing_value_scorer/deal_prob_model.py:68` | `tests/test_listing_value_scorer.py::TestListingValueScorer::test_energy_ood_rejection_clamps_extreme_feature_spike` |
 | 多路异构分数融合与位置纠偏 (M1) | 首页曝光位垄断压制深位高转化急售房源；常见误区：直接按原始历史点击率排序，忽略曝光位置偏差 | 计算对数受限倾向度并应用 IPS 逆倾向倍率纠偏 | `src/estate_tour_rank/listing_value_scorer/deal_prob_model.py:62` | `tests/test_listing_value_scorer.py::TestListingValueScorer::test_ips_click_position_debiasing_lifts_deep_position_listing` |
 | 版本与参数变更缓存自动失效 (M6) | 策略升版或回滚后下游去重/配额/疲劳模块仍用旧缓存；常见误区：仅更新配置表而不失效下游内存查表缓存 | 发布与回滚产出新 SHA-256 `config_hash` 并触发 M3/M4/M5 缓存清零 | `src/estate_tour_rank/tour_strategy_registry/strategy_vault.py:91` | `tests/test_tour_strategy_registry.py::TestTourStrategyRegistry::test_bump_and_rollback_emit_config_hash_invalidations` |
+| 合单批次边界与部分失败隔离 (M8) | 一位买家超载若拖累整批确认，会阻塞其他可满足买家；常见误区：调用方自行切批次或下发半成品行程 | 系统按一次提交裁定批次：独立可行性先行停放不可满足买家，再做确定性联合排期，仅完全满足的买家进入下发单，其余携带原因码延期 | `src/estate_tour_rank/joint_tour_dispatch/dispatch_engine.py:276` | `tests/test_joint_tour_dispatch.py::TestJointDispatchEngine::test_overloaded_buyer_is_deferred_without_blocking_other_buyers` |
+| 跨买家房源互斥与同批重放 (M8) | 同一房源被两位买家并发选中导致双约；同批重跑若再次写占用会产生重复锁定；常见误区：内存集合在多进程/重启后丢失 | 全局占用集合 + SQLite WAL `joint_tour_occupancy` 主键双保险；`dispatch_id` 由规范化请求 SHA-256 派生，幂等键命中直接回放且不新增占用行 | `src/estate_tour_rank/joint_tour_dispatch/dispatch_store.py:42` | `tests/test_joint_tour_dispatch.py::TestJointDispatchPersistence::test_rerun_same_batch_is_replay_and_adds_no_occupancy` |
+| 硬约束失败原因精确归因 (M8) | 经纪人负载、小区间隔、板块配额同时紧张时贪心探针会误标主因；常见误区：用单层贪心命中次数决定原因码 | 对同一精确回溯搜索逐族放松约束，首个放松后即可行的约束族为绑定约束，输出确定性原因码与违规房源清单 | `src/estate_tour_rank/joint_tour_dispatch/dispatch_engine.py:175` | `tests/test_joint_tour_dispatch.py::TestJointDispatchEngine::test_relaxed_probe_attributes_spacing_even_when_agents_distinct` |
 
 ## 4. 核心不变式与一致性约束
 
 - 板块槽位守恒：`SubmarketCapPlan.allocated_total == slate_size` 对任意非负整数规模成立。
 - 数值误差上界：极值 Softmax 相对 50 位 `Decimal` 参考值最大绝对误差 `< 1e-6`。
 - 策略失效链路：`tour_strategy_registry` 升版或回滚后，`compound_dedup_win`、`district_mix_quota`、`agent_fatigue_guard` 的 `cache_resets` 同步递增并在 `estate_rank_trace` 落盘。
+- 合单房源互斥：任一 `listing_id` 在 `joint_tour_occupancy` 中至多出现一次，下发行程经 Phase C 独立全量复核，经纪人负载、小区滑动间隔与板块配额任一被破坏则该买家整条行程不下发。
+- 合单幂等稳定：同一规范化请求（买家与候选 ID 顺序无关）恒产生同一 `dispatch_id`；重放批次 `replayed=True` 且占用行数不增加，批次边界只能由系统裁定，调用方无法下发部分占用。
 
 ## 5. 运行边界与非目标范围
 

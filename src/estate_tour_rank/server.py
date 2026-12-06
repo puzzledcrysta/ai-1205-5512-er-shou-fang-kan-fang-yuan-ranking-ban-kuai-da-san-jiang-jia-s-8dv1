@@ -12,7 +12,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from estate_tour_rank import EstateTourOrchestrator, resolve_strategy_file
-from estate_tour_rank.core.tour_persistence import ListingPayloadError, OptimisticRevisionCollision
+from estate_tour_rank.core.tour_persistence import (
+    JointDispatchConflict,
+    ListingPayloadError,
+    OptimisticRevisionCollision,
+)
 
 
 DECLARED_ROUTES: list[dict[str, str]] = [
@@ -20,6 +24,10 @@ DECLARED_ROUTES: list[dict[str, str]] = [
     {"method": "GET", "path": "/routes"},
     {"method": "POST", "path": "/api/v1/tours/sort"},
     {"method": "POST", "path": "/api/v1/tours/calibrate"},
+    {"method": "POST", "path": "/api/v1/joint-tours/batches"},
+    {"method": "POST", "path": "/api/v1/joint-tours/preview"},
+    {"method": "GET", "path": "/api/v1/joint-tours/batches"},
+    {"method": "GET", "path": "/api/v1/joint-tours/occupancy"},
     {"method": "GET", "path": "/api/v1/strategy/active"},
     {"method": "POST", "path": "/api/v1/strategy/bump"},
     {"method": "POST", "path": "/api/v1/strategy/rollback"},
@@ -78,6 +86,35 @@ class EstateRequestHandler(BaseHTTPRequestHandler):
                 case ("POST", ("api", "v1", "tours", "calibrate")):
                     rep = orch.value_scorer.calibrate_tau(list(body.get("records", [])))
                     self._write_json(HTTPStatus.OK, {"calibration_report": asdict(rep)})
+                case ("POST", ("api", "v1", "joint-tours", "batches")):
+                    sid = str(body.get("strategy_id", "urban_buyer_primary"))
+                    idem = body.get("idempotency_key")
+                    payload = orch.submit_joint_batch(
+                        batch_doc=body,
+                        listings=list(body.get("listings", [])),
+                        strategy_id=sid,
+                        idempotency_key=None if idem is None else str(idem),
+                    )
+                    self._write_json(HTTPStatus.OK, payload)
+                case ("POST", ("api", "v1", "joint-tours", "preview")):
+                    sid = str(body.get("strategy_id", "urban_buyer_primary"))
+                    payload = orch.preview_joint_batch(
+                        batch_doc=body,
+                        listings=list(body.get("listings", [])),
+                        strategy_id=sid,
+                    )
+                    self._write_json(HTTPStatus.OK, payload)
+                case ("GET", ("api", "v1", "joint-tours", "batches")):
+                    limit = int(query.get("limit", ["20"])[0])
+                    self._write_json(
+                        HTTPStatus.OK,
+                        {"batches": orch.joint_dispatch.list_dispatched_batches(limit=limit)},
+                    )
+                case ("GET", ("api", "v1", "joint-tours", "occupancy")):
+                    self._write_json(
+                        HTTPStatus.OK,
+                        {"occupied_listing_ids": sorted(orch.joint_dispatch.occupied_listings())},
+                    )
                 case ("GET", ("api", "v1", "strategy", "active")):
                     sid = query.get("strategy_id", ["urban_buyer_primary"])[0]
                     bundle = orch.strategy_registry.current_strategy(sid)
@@ -107,6 +144,8 @@ class EstateRequestHandler(BaseHTTPRequestHandler):
                     self._write_json(HTTPStatus.NOT_FOUND, {"error": "not_found", "path": parsed.path})
         except OptimisticRevisionCollision as exc:
             self._write_json(HTTPStatus.CONFLICT, {"error": "revision_conflict", "detail": str(exc)})
+        except JointDispatchConflict as exc:
+            self._write_json(HTTPStatus.CONFLICT, {"error": "joint_dispatch_conflict", "detail": str(exc)})
         except (ListingPayloadError, ValueError, KeyError, json.JSONDecodeError) as exc:
             self._write_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_payload", "detail": str(exc)})
 
