@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = ""
+
+[project]
+name = "estate-tour-rank"
+version = "0.1.0"
+description = "Resale property tour ranking with price-drop freshness decay, compound dedup window, district quota, and agent fatigue guard."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+estate-tour-rank = "estate_tour_rank.cli:run_cli"

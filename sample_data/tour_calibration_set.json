@@ -1,0 +1,15 @@
+{
+  "cal_set_id": "estate-tour-cal-09",
+  "records": [
+    {"scores": [4.1, 1.2, 0.3], "label": 0},
+    {"scores": [3.0, 2.4, 0.2], "label": 1},
+    {"scores": [0.7, 3.6, 0.5], "label": 1},
+    {"scores": [4.4, 2.6, 0.3], "label": 1},
+    {"scores": [0.4, 0.6, 4.3], "label": 2},
+    {"scores": [3.3, 2.3, 0.5], "label": 0},
+    {"scores": [0.8, 3.5, 2.2], "label": 2},
+    {"scores": [4.5, 1.5, 0.4], "label": 0},
+    {"scores": [2.1, 1.9, 1.8], "label": 1},
+    {"scores": [0.5, 4.1, 0.7], "label": 1}
+  ]
+}

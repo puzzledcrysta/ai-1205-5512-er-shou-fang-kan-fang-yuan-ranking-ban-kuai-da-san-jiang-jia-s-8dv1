@@ -1,0 +1,14 @@
+services:
+  estate-tour-rank:
+    build: .
+    ports:
+      - "${PORT:-18512}:8000"
+    environment:
+      PYTHONPATH: /app/src
+      ESTATE_TOUR_DB: /app/data/estate_tour.db
+      ESTATE_TOUR_SNAPSHOT: /app/data/tour_strategy_snapshot.json
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

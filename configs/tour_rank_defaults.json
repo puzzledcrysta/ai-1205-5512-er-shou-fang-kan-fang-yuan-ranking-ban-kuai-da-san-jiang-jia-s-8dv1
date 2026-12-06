@@ -1,0 +1,43 @@
+{
+  "strategy_id": "urban_buyer_primary",
+  "revision_no": 1,
+  "model_weights": {
+    "historical_tour_ctr": 1.30,
+    "school_district_score": 0.95,
+    "price_per_sqm_edge": 0.80,
+    "layout_fit": 0.70,
+    "transit_access": 0.60,
+    "commute_penalty": -0.50
+  },
+  "ips_min_propensity": 0.06,
+  "calibration_tau": 1.20,
+  "ood_energy_limit": 2.40,
+  "min_deal_prob_floor": 0.10,
+  "drop_freshness": {
+    "half_life_days": 5.0,
+    "urgent_drop_boost": 0.38,
+    "min_drop_pct": 0.02
+  },
+  "compound_dedup": {
+    "window_span": 3,
+    "max_per_compound": 1,
+    "constraint_priorities": {
+      "unverified_listing_veto": 110,
+      "urgent_drop_preserve": 85,
+      "compound_window_dedup": 65,
+      "floor_repeat_damp": 35
+    }
+  },
+  "district_quota": {
+    "slate_size": 8,
+    "submarket_shares": {
+      "core_school": 0.40,
+      "metro_commute": 0.35,
+      "riverside_new": 0.25
+    }
+  },
+  "agent_fatigue": {
+    "max_listings_per_agent": 2,
+    "fatigue_decay_rate": 0.30
+  }
+}
